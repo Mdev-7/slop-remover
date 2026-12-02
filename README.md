@@ -1,110 +1,31 @@
 # Slop Remover
 
-A native-feeling Mac app for cleaning up the pile of 3D-printer files that accumulates in your Downloads folder.
+A native Rust desktop app for finding 3D-printing files, marking the ones you want to keep, and moving the rest to the system Trash. It uses egui/eframe for the interface; it does not use Electron or a browser.
 
-It scans your folders for **STL, 3MF, OBJ, PLY, AMF, G-code, STEP** and other 3D-printer files, renders a **3D preview of every one**, and then lets you **mark the keepers and send everything else to the Trash** in a single step.
+## Run on macOS
 
-| Grid with previews, keep / trash marks | Interactive 3D review |
-| --- | --- |
-| ![Grid](docs/screenshot-grid.png) | ![Review](docs/screenshot-review.png) |
+Install the Rust toolchain from [rustup](https://rustup.rs/), then:
 
-## How it works
-
-1. **Scan** — pick folders (Downloads, Desktop, Documents, Home are one click away; any other folder via the picker). The scan is recursive, skips hidden/system folders and reports progress; cancel any time.
-2. **Preview** — every file gets a thumbnail rendered with three.js: meshes for STL/3MF/OBJ/PLY/AMF (file colours preserved), height-coloured toolpaths for G-code. Thumbnails are generated lazily for the visible cards, so even thousands of files stay responsive. Double-click (or press `Space`) for a full-size interactive 3D view with a millimetre grid.
-3. **Keep & trash** — mark keepers with `K` (or the shield button), optionally mark junk with `X`, then hit **Trash all except kept**. A confirmation sheet lists exactly what will go. Files are moved to the macOS Trash — nothing is destroyed unless you explicitly tick *Delete permanently*.
-
-## Supported files
-
-| Type | Extensions | Preview |
-| --- | --- | --- |
-| STL | `.stl` (binary & ASCII) | 3D mesh |
-| 3MF | `.3mf` (incl. Bambu / PrusaSlicer / Cura projects) | 3D mesh, colours from file |
-| OBJ | `.obj` | 3D mesh |
-| PLY | `.ply` | 3D mesh, vertex colours |
-| AMF | `.amf` | 3D mesh |
-| G-code | `.gcode`, `.gco`, `.g` | Toolpath, coloured by height, layer count & filament use |
-| Other | `.step`, `.stp`, `.iges`, `.igs`, `.bgcode`, `.scad`, `.ustar`, `.curaproject`, `.3ds`, `.fbx`, `.dae`, `.wrl` | Listed with type badge, no 3D preview |
-
-## Keyboard shortcuts
-
-| Keys | Action |
-| --- | --- |
-| `⌘A` | Select all visible |
-| Click / `⇧`Click / `⌘`Click | Select / range-select / toggle |
-| `←` `→` | Move selection |
-| `Space` | Open the 3D review of the selection |
-| `K` | Toggle **Keep** on the selection |
-| `X` / `Delete` | Toggle **Trash** mark on the selection |
-| `/` | Focus search |
-| `?` | Show shortcuts |
-| In review: `←` `→` `K` `X` `Esc` | Navigate, keep, trash, close |
-
-## Run it on your Mac
-
-Requires [Node.js](https://nodejs.org) 20 or newer (22 recommended).
-
-```bash
-npm install
-npm start          # builds the renderer and launches the Electron app
+```sh
+cargo run --release
 ```
 
-For development with hot reload:
+The first run downloads and compiles dependencies. To build an executable without launching it, run `cargo build --release`; the binary is `target/release/slop-remover`. This project does not yet produce a signed or notarized macOS app bundle or DMG.
 
-```bash
-npm run app:dev    # Vite dev server + Electron pointed at it
-```
+## Use
 
-### Build a distributable `.app` / `.dmg`
+1. Add one or more folders and click **Scan folders**. Subfolders are scanned without following symlinks; hidden and some system directories are skipped. macOS may ask for permission to access protected folders.
+2. Review the thumbnails and check **Keep this file** on the files you want to retain. Search narrows the display, but does not change which files are selected for Trash.
+3. Click **Move unkept files to Trash**, review the complete list of paths, and confirm. Files go to the system Trash, not permanent deletion. Restore them in Finder if needed. Failures are reported and remain in the list.
 
-```bash
-npm run dist:mac   # → release/Slop Remover-1.0.0-arm64.dmg (+ x64, zip variants)
-```
+Rescanning clears keep marks. Review the confirmation carefully: **every unkept scan result is included, even if hidden by search**. The app skips files replaced by symlinks or directories after scanning; as with any file operation, avoid modifying the scanned folders while reviewing.
 
-The app is **not code-signed** (no Apple developer certificate involved), so macOS Gatekeeper will warn the first time. Right-click the app → **Open**, or strip the quarantine flag:
+## Supported files and limitations
 
-```bash
-xattr -dr com.apple.quarantine "/Applications/Slop Remover.app"
-```
+Scans STL, 3MF, OBJ, PLY, AMF, G-code, BGCode, STEP and other common 3D design extensions. Wireframe thumbnails are available for binary and ASCII STL, OBJ, 3MF mesh geometry, and basic text G-code extrusion moves. 3MF object/component transforms are not applied; complex assemblies may appear inaccurate. Other formats are listed but do **not** currently have previews. G-code support covers common linear moves, not every slicer dialect; previews are illustrative, not a toolpath verification tool. Previews are limited to 32 MB per file and 30,000 line segments; a message appears when a preview cannot be loaded. The scan runs in the background, but thumbnails are retained in memory and very large collections may be slow.
 
-## Browser preview mode
+The app operates locally. It uses the `trash` crate for system Trash operations and never permanently deletes files.
 
-The same UI runs in a browser against a small Node server. This is useful for trying the app or working on the UI without Electron. For safety the browser mode can only touch files **inside this repository**:
+## Development status
 
-```bash
-npm run demo:files   # generate ./demo-files with sample STL/3MF/OBJ/PLY/AMF/G-code/STEP files
-npm run dev          # → http://localhost:5173
-```
-
-"Trashing" in this mode moves files to `./.demo-trash` and the toast offers an **Undo**.
-
-## Safety & privacy
-
-* Everything runs locally. The app makes no network requests.
-* Deletion means **moving to the Trash** (`shell.trashItem`, so Finder's *Put Back* works). Permanent deletion is an explicit opt-in in the confirmation sheet and is never offered in browser mode.
-* The Electron renderer is sandboxed with context isolation; all file access goes through a small, explicit IPC bridge (see `electron/preload.cjs`).
-* Files larger than 256 MB are listed but not previewed (parsing would freeze the UI).
-
-## Project layout
-
-```
-electron/main.cjs      Electron main process: window, native dialogs, IPC, Trash
-electron/preload.cjs   contextBridge API exposed to the renderer
-shared/backend.cjs     Node-only: file classification, recursive scanner, file reader
-server/dev.mjs         Vite dev server + the same API over HTTP for browser mode
-src/App.jsx            Main UI (grid, selection, keep/trash marks, bulk actions)
-src/components/        Card, Inspector, ReviewOverlay, dialogs, icons
-src/three/             loadModel (STL/3MF/OBJ/PLY/AMF/G-code → three.js), thumbnail
-                       renderer + lazy queue, interactive viewer
-scripts/               demo-file generator, dev launcher, loader smoke test
-```
-
-## Tests
-
-```bash
-npm test   # runs every demo file through the preview pipeline (Node + jsdom)
-```
-
-## License
-
-MIT
+This Rust rewrite has not yet been built or tested on macOS. There is no browser preview, app bundle, keyboard-driven review mode, or interactive 3D viewer in this version. Test on copies of files before using it on important data.
