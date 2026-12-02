@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+demo-files/
+.demo-trash/
+.DS_Store
+*.log
